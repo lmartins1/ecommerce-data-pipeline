@@ -1,7 +1,7 @@
 
 import pandas as pd
 from pathlib import Path
-from validate_orders import validate_columns, validate_nulls, validate_duplicates, validate_business_rules
+from src.ingestion.validate_orders import validate_columns, validate_nulls, validate_duplicates, validate_business_rules
 
 
 # Localização do projeto
