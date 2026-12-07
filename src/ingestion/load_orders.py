@@ -1,7 +1,7 @@
 import uuid #permite gerar identificadores únicos
-from pathlib import Path #permite trabalhar com caminhos de arquivos.
+#from pathlib import Path #permite trabalhar com caminhos de arquivos.
 from src.database.connection import get_connection
-from src.ingestion.extract_orders import extract_orders
+
 
 def generate_batch_id():
 
@@ -52,16 +52,3 @@ def insert_orders(records, batch_id, source_file):
         if cursor is not None:
             cursor.close()
         connection.close()
-
-
-if __name__ == "__main__":
-    df = extract_orders()
-    records = prepare_orders(df)
-
-    batch_id = generate_batch_id()
-    source_file = "orders.csv"
-
-    print(f"\nBtach ID: {batch_id}")
-    print(f"\nTotal de registros preparados: {len(records)}:")
-
-    insert_orders(records, batch_id, source_file)

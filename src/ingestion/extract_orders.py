@@ -7,23 +7,19 @@ from src.ingestion.validate_orders import validate_columns, validate_nulls, vali
 # Localização do projeto
 BASE_DIR = Path(__file__).resolve().parents[2]
 
-# Caminho do arquivo CSV
-CSV_PATH = BASE_DIR / "data" / "raw" / "orders.csv"
-
-
-def extract_orders():
+def extract_orders(file_path):
 
     print("Iniciando extração de pedidos...")
 
     # Verifica se o arquivo existe
-    if not CSV_PATH.exists():
+    if not file_path.exists():
         raise FileNotFoundError(
-            f"Arquivo não encontrado: {CSV_PATH}"
+            f"Arquivo não encontrado: {file_path}"
         )
 
     # Leitura do CSV
     df = pd.read_csv(
-        CSV_PATH,
+        file_path,
         parse_dates=["order_date"]
     )
 
