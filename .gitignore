@@ -8,7 +8,12 @@ __pycache__/
 
 # Data files
 data/raw/
-data/processed/
+data/incoming/*
+data/processed/*
+data/rejected/*
+!data/incoming/.gitkeep
+!data/processed/.gitkeep
+!data/rejected/.gitkeep
 
 # Logs
 *.log
