@@ -34,96 +34,77 @@ O projeto contempla:
 
 ## 3. Arquitetura do projeto
 
-O pipeline utiliza três camadas:
+O fluxo de ingestão foi atualizado para trabalhar com arquivos disponibilizados em um diretório de entrada, em vez de depender de um único arquivo CSV com caminho fixo.
+
+Fluxo atualizado:
 
 ```text
-             orders.csv
-                  |
-                  v
-         EXTRACTION + VALIDATION
-                  |
-                  v
-             BRONZE LAYER
-          Dados em formato bruto
-                  |
-                  v
-          TRANSFORMATION
-       Limpeza, tipagem e qualidade
-                  |
-                  v
-              SILVER LAYER
-          Dados estruturados
-                  |
-                  v
-          DIMENSIONAL MODELING
-                  |
-                  v
-               GOLD LAYER
-             Star Schema
-                  |
-          +-------+-------+
-          |               |
-          v               v
-    DIMENSIONS          FACT
-    dim_customer      fact_orders
-    dim_product
-    dim_date
+       data/incoming/
+       Arquivos CSV
+             |
+             v
+      IDENTIFICAÇÃO
+      DOS ARQUIVOS
+             |
+             v
+       EXTRACTION
+             |
+             v
+        VALIDATION
+             |
+             v
+      +------+------+
+      |             |
+      v             v
+   VÁLIDO         INVÁLIDO
+      |             |
+      v             v
+   BRONZE        REJECTED
+      |
+      v
+  PROCESSED
+      |
+      v
+  SILVER LAYER
+      |
+      v
+   GOLD LAYER
+    Star Schema
 ```
 
 ### Bronze Layer
 
-Responsável por armazenar os dados provenientes do CSV, preservando os valores originais como texto.
+Responsável por armazenar os dados provenientes dos arquivos CSV, preservando os valores originais como texto.
+
+A ingestão identifica os arquivos disponíveis em `data/incoming/`, processa cada arquivo individualmente e registra os dados na tabela `bronze_orders`.
 
 Também registra metadados de ingestão:
 
-- `source_file`: arquivo de origem.
+- `source_file`: nome do arquivo de origem.
 - `ingested_at`: data e horário da ingestão.
-- `batch_id`: identificador único do lote.
+- `batch_id`: identificador único do lote, gerado individualmente para cada arquivo processado.
+
+Após a conclusão da carga, o arquivo é movido para `data/processed/`. Arquivos que apresentam erros durante o processamento são direcionados para `data/rejected/`.
 
 Tabela: `bronze_orders`.
 
-### Silver Layer
-
-Responsável pela limpeza, padronização e tipagem dos dados.
-
-Principais transformações:
-
-- Conversão dos identificadores para inteiros.
-- Conversão de `order_date` para data.
-- Conversão de `unit_price` para valor numérico.
-- Validação de regras de qualidade.
-- Prevenção de duplicidades.
-
-Tabela: `silver_orders`.
-
-### Gold Layer
-
-Responsável por disponibilizar os dados em um modelo dimensional, utilizando Star Schema.
-
-Dimensões:
-
-- `dim_customer`: informações identificadoras dos clientes.
-- `dim_product`: informações identificadoras dos produtos.
-- `dim_date`: atributos relacionados às datas.
-
-Tabela fato:
-
-- `fact_orders`: registra os pedidos e suas métricas.
-
-A tabela fato possui relacionamento com as três dimensões por meio de chaves estrangeiras.
-
-Sua granularidade é de uma linha por pedido.
-
-**Observação:** pedidos cancelados também permanecem na tabela fato. Para análises de faturamento efetivo, deve-se filtrar `status = 'completed'`.
+As camadas Silver e Gold permanecem com as mesmas responsabilidades descritas anteriormente.
 
 ## 4. Estrutura do projeto
+
+Atualizar a estrutura de diretórios para refletir a nova organização:
 
 ```text
 ecommerce-data-pipeline/
 │
 ├── data/
-│   └── raw/
-│       └── orders.csv
+│   ├── raw/
+│   ├── incoming/
+│   │   └── .gitkeep
+│   ├── processed/
+│   │   └── .gitkeep
+│   └── rejected/
+│       └── .gitkeep
 │
 ├── src/
 │   ├── database/
@@ -132,7 +113,8 @@ ecommerce-data-pipeline/
 │   ├── ingestion/
 │   │   ├── extract_orders.py
 │   │   ├── validate_orders.py
-│   │   └── load_orders.py
+│   │   ├── load_orders.py
+│   │   └── run_ingestion.py
 │   │
 │   ├── transformations/
 │   │   ├── extract_bronze.py
@@ -163,6 +145,15 @@ ecommerce-data-pipeline/
 ├── docker-compose.yml
 └── requirements.txt
 ```
+
+### Responsabilidades dos módulos de ingestão
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `extract_orders.py` | Leitura dos arquivos CSV e extração dos dados. |
+| `validate_orders.py` | Validação da estrutura e das regras de negócio, caso as validações estejam centralizadas neste módulo. |
+| `load_orders.py` | Preparação dos registros, geração do identificador do lote e inserção na camada Bronze. |
+| `run_ingestion.py` | Orquestração da ingestão dinâmica, identificação dos arquivos e movimentação entre diretórios. |
 
 ## 5. Requisitos para execução
 
@@ -211,19 +202,26 @@ As principais bibliotecas utilizadas são:
 - python-dotenv
 - pytest
 
-### 6.4. Disponibilizar o arquivo CSV
+## 6.4. Disponibilizar os arquivos CSV
+
+A ingestão agora utiliza o diretório `data/incoming/` como ponto de entrada dos arquivos.
 
 Criar a seguinte estrutura, caso ainda não exista:
 
 ```text
 data/
-└── raw/
-    └── orders.csv
+├── incoming/
+├── processed/
+└── rejected/
 ```
 
-O arquivo precisa ser fornecido separadamente, pois os arquivos de dados estão excluídos do versionamento Git.
+Disponibilizar os arquivos CSV que deverão ser processados em:
 
-O CSV deve conter as seguintes colunas:
+```text
+data/incoming/
+```
+
+Os arquivos devem conter as seguintes colunas:
 
 ```text
 order_id
@@ -236,6 +234,10 @@ status
 ```
 
 A ordem e os nomes das colunas devem corresponder ao formato esperado pelas validações do projeto.
+
+Os arquivos são processados individualmente. Após o processamento, são movimentados automaticamente para `data/processed/` ou `data/rejected/`, conforme o resultado.
+
+Os arquivos de dados não são versionados pelo Git.
 
 ## 7. Configuração do PostgreSQL
 
@@ -311,20 +313,30 @@ Os scripts criam as estruturas necessárias para cada camada.
 
 A execução deve respeitar a ordem das camadas.
 
-### 8.1. Bronze — Ingestão
+### 8.1. Bronze — Ingestão dinâmica
+
+Com o ambiente virtual ativado e os arquivos CSV disponibilizados em `data/incoming/`, executar:
 
 ```powershell
-python -m src.ingestion.load_orders
+python -m src.ingestion.run_ingestion
 ```
 
 O processo realiza:
 
-1. Leitura do arquivo CSV.
-2. Validação das colunas.
-3. Validação de valores nulos.
-4. Validação de duplicidades.
-5. Validação de regras de negócio.
-6. Inserção dos registros na tabela `bronze_orders`.
+1. Identificação dos arquivos disponíveis no diretório de entrada.
+2. Verificação da extensão dos arquivos.
+3. Leitura individual dos arquivos CSV.
+4. Validação das colunas obrigatórias.
+5. Validação de valores nulos.
+6. Validação de duplicidades.
+7. Validação das regras de negócio.
+8. Preparação dos registros para inserção.
+9. Geração de um `batch_id` individual para cada arquivo.
+10. Inserção dos registros na tabela `bronze_orders`.
+11. Movimentação dos arquivos processados para `data/processed/`.
+12. Movimentação dos arquivos que apresentaram erros para `data/rejected/`.
+
+O nome do arquivo de origem e o identificador do lote são registrados na camada Bronze, permitindo identificar a procedência dos registros.
 
 ### 8.2. Silver — Transformação e carga
 
@@ -513,7 +525,11 @@ Merge na main
 
 - Ambiente PostgreSQL com Docker.
 - Conexão Python com PostgreSQL.
-- Ingestão e validação dos dados.
+- Ingestão dinâmica de arquivos CSV.
+- Identificação e processamento individual dos arquivos.
+- Validação de estrutura e regras de negócio.
+- Movimentação de arquivos processados e rejeitados.
+- Registro de metadados de ingestão (`source_file`, `ingested_at` e `batch_id`).
 - Camada Bronze.
 - Transformação e tipagem dos dados.
 - Camada Silver.
